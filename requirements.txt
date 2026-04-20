@@ -1,0 +1,6 @@
+lancedb
+pandas
+requests
+python-dotenv
+pypdf
+sentence-transformers
