@@ -23,11 +23,35 @@ def get_embedding(text):
         return None
 
 def synthesize_local(query, context):
-    """Synthesize answer using local LLM."""
-    system_prompt = (
-        "You are a helpful assistant. Answer using ONLY the provided context. "
-        "Be concise. If the answer isn't in the context, say you don't know."
-    )
+    """Synthesize answer using local LLM with targeted extraction prompts."""
+    # Detect query type to use targeted system prompt
+    q_lower = query.lower()
+    is_procedural = any(kw in q_lower for kw in [
+        "how", "steps", "procedure", "maintenance", "test", "troubleshoot",
+        "install", "fix", "repair", "replace", "adjust", "setup", "program"
+    ])
+    is_listy = any(kw in q_lower for kw in [
+        "what", "list", "spec", "specification", "model", "number"
+    ])
+
+    if is_procedural:
+        system_prompt = (
+            "You are a technical assistant. Your task is to EXTRACT and LIST all specific steps, "
+            "procedures, and safety instructions from the provided context. Be thorough — "
+            "quote part numbers, measurements, and model numbers when present."
+        )
+    elif is_listy:
+        system_prompt = (
+            "You are a technical assistant. Your task is to EXTRACT and LIST all factual details "
+            "(model numbers, specs, measurements, warranty info, costs) from the context. "
+            "Be precise and complete."
+        )
+    else:
+        system_prompt = (
+            "You are a helpful assistant. Answer using ONLY the provided context. "
+            "Be concise but complete. If the answer isn't in the context, say you don't know."
+        )
+
     prompt = f"System: {system_prompt}\n\nContext:\n{context}\n\nQuestion: {query}\n\nAnswer:"
     payload = {
         "model": GENERATE_MODEL,
