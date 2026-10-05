@@ -1,60 +1,120 @@
-# Manor RAG: A Local-First Home Infrastructure AI
+# Manor RAG: Local-First Technical Document Assistant
 
-Manor RAG is a reference architecture for building a private, high-performance Retrieval-Augmented Generation (RAG) system for technical documents and home infrastructure data.
+Manor RAG is a privacy-first, local Retrieval-Augmented Generation (RAG) framework designed for indexing technical documentation, appliance manuals, and home infrastructure records.
 
-It is designed to run entirely on local hardware using Ollama and LanceDB, with a focus on stability, low-latency, and zero-token synthesis.
+It runs locally on your machine using **Ollama** for embeddings and synthesis, and **LanceDB** for embedded vector search—requiring zero external cloud API subscriptions or token costs.
 
-## Key Features
-- **Local-First Architecture**: Uses Ollama for both embeddings and synthesis.
-- **VRAM Isolation**: Optimized for multi-GPU setups (e.g., pinning RAG to a specific GPU/port).
-- **Poisonous Data Handling**: Automatic cleaning of document noise that crashes local models.
-- **LanceDB Integration**: High-speed vector search with local disk persistence.
-- **Tiered Fallback**: Clean blueprint for integrating local nodes with cloud fallbacks (MiniMax/Gemini).
+---
 
-## Installation
+## Features
 
-1. **Clone the repository**:
-   ```bash
-   git clone https://github.com/yourusername/manor-rag.git
-   cd manor-rag
-   ```
+- **100% Local & Private**: No document contents or queries leave your machine.
+- **Embedded Vector Database**: Powered by [LanceDB](https://lancedb.github.io/lancedb/), providing lightning-fast disk-backed vector storage with zero server setup.
+- **Batched Embeddings**: Automatically batches chunk embeddings to maximize Ollama throughput.
+- **Noise Sanitization**: Strips repetitive document artifacts (e.g., table delimiters, underscores, and dashes) that degrade embedding accuracy.
+- **Intent-Driven Prompts**: Dynamically tunes system prompts for procedural vs. factual questions to extract precise steps and model numbers.
+- **Sample Manuals Included**: Includes ready-to-test appliance documentation in `samples/manuals/`.
 
-2. **Install dependencies**:
-   ```bash
-   pip install -r requirements.txt
-   ```
+---
 
-3. **Configure Ollama**:
-   Ensure you have Ollama running. It is recommended to pull the following models:
-   ```bash
-   ollama pull all-minilm
-   ollama pull phi4-mini
-   ```
+## Architecture
 
-4. **Setup Environment**:
-   ```bash
-   cp config/.env.example config/.env
-   # Edit config/.env to match your local setup
-   ```
-
-## Usage
-
-### 1. Ingestion
-Place your PDFs or Markdown files in `data/manuals/` and run:
-```bash
-python3 src/ingest.py
+```
+[ PDF / Markdown / Text ] 
+           │
+           ▼
+    [ clean_text() ] ──► [ chunk_text() ]
+                               │
+                               ▼
+                    [ Ollama: all-minilm ]
+                               │
+                               ▼
+                     [ LanceDB Vector Store ]
+                               ▲
+                               │  Vector Search (top-k)
+[ User Query ] ──► [ Ollama Embed ]
+                               │
+                               ▼
+               [ Ollama: phi4-mini / LLM ]
+                               │
+                               ▼
+                        [ Answer ]
 ```
 
-### 2. Querying
-Ask questions about your documents:
+---
+
+## Quickstart
+
+### 1. Prerequisites
+- Python 3.10+
+- [Ollama](https://ollama.com/) installed and running (`ollama serve`)
+
+Pull the recommended embedding and chat models:
 ```bash
-python3 src/query.py "How do I unlock the washing machine door?"
+ollama pull all-minilm
+ollama pull phi4-mini
 ```
 
-## Hardware Configuration (Reference)
-This project was developed on a dual-GPU system:
-- **Embeddings (CPU)**: Port 11436 (to save VRAM).
-- **Synthesis (GPU 1)**: Port 11435 (isolated from primary supervisor).
+### 2. Installation
+```bash
+git clone https://github.com/Benfinkels/manor-rag.git
+cd manor-rag
+
+python -m venv .venv
+# Windows:
+.venv\Scripts\activate
+# Linux/macOS:
+source .venv/bin/activate
+
+pip install -r requirements.txt
+```
+
+### 3. Ingestion
+To index documents (defaults to `samples/manuals` if no custom path is given):
+```bash
+python src/ingest.py
+```
+To index your own folder of manuals or PDFs:
+```bash
+python src/ingest.py --docs path/to/your/manuals
+```
+
+### 4. Querying
+Ask questions across your indexed manuals:
+```bash
+python src/query.py "How do I replace the furnace filter?"
+python src/query.py "What is the recommended water heater temperature?"
+```
+
+---
+
+## Configuration
+
+Copy `config/.env.example` to `config/.env` to customize settings:
+
+| Variable | Default | Description |
+|---|---|---|
+| `LANCE_DB_PATH` | `./data/manor_brain.lance` | Path to persistent LanceDB vector directory |
+| `DOCS_DIR` | `./samples/manuals` | Source document directory |
+| `OLLAMA_EMBED_URL` | `http://localhost:11434` | Ollama base URL for embeddings |
+| `OLLAMA_GENERATE_URL` | `http://localhost:11434` | Ollama base URL for text generation |
+| `EMBED_MODEL` | `all-minilm` | Model used for text embeddings |
+| `GENERATE_MODEL` | `phi4-mini` | Model used for answer synthesis |
+| `CHUNK_SIZE` | `100` | Word count per chunk |
+| `CHUNK_OVERLAP` | `20` | Overlap word count between consecutive chunks |
+| `TOP_K` | `3` | Number of context chunks retrieved for generation |
+
+---
+
+## Running Tests
+
+Run the test suite with pytest:
+```bash
+pytest
+```
+
+---
 
 ## License
-MIT
+
+MIT License. See [LICENSE](LICENSE) for details.

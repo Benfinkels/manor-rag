@@ -1,0 +1,21 @@
+ThermaFlow TW-50 Tank Water Heater - Service Notes
+(Sample document for Manor RAG. The appliance and all details are fictional.)
+
+Model number: TW-50E. Tank capacity: 50 gallons. Elements: two 4500 W, 240 V.
+Factory thermostat setting: 120 °F. Do not exceed 140 °F because of scald risk.
+
+Flushing the tank (once a year):
+1. Switch off the breaker for the water heater.
+2. Close the cold water inlet valve at the top of the tank.
+3. Attach a garden hose to the drain valve and run it to a floor drain.
+4. Open a hot water tap in the house, then open the drain valve.
+5. Let the tank drain until the water runs clear of sediment.
+6. Close the drain valve, open the cold inlet, and wait for water to flow
+   steadily from the hot tap before restoring power. Never power the
+   elements on an empty tank.
+
+Anode rod: inspect every 3 years and replace when more than half of the core
+wire is exposed. Replacement part: TW-AR-44 magnesium anode.
+
+Temperature and pressure relief valve: lift the lever once a year to confirm
+water flows out and stops when released. Replace the valve if it drips.

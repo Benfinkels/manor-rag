@@ -1,123 +1,154 @@
+"""Ingestion pipeline for Manor RAG."""
+
+from __future__ import annotations
+
+import argparse
 import os
 import re
+import shutil
 import sys
-import time
+from pathlib import Path
+
 import lancedb
-import pandas as pd
-import requests
 from pypdf import PdfReader
-from dotenv import load_dotenv
 
-# Load configuration
-load_dotenv("./config/.env")
+try:
+    from .common import REPO_ROOT, TABLE_NAME, OllamaError, Settings, embed
+except ImportError:
+    from common import REPO_ROOT, TABLE_NAME, OllamaError, Settings, embed
 
-LANCE_DB_PATH = os.getenv("LANCE_DB_PATH", "./data/manor_brain.lance")
-DOCS_DIR = os.getenv("DOCS_DIR", "./data/manuals")
-OLLAMA_EMBED_URL = os.getenv("OLLAMA_EMBED_URL", "http://localhost:11436/api/embeddings")
-EMBED_MODEL = os.getenv("EMBED_MODEL", "all-minilm")
 
-CHUNK_SIZE = 100
-CHUNK_OVERLAP = 20
-
-def clean_text(text):
-    """Remove poisonous sequences that crash local embedding models."""
-    text = re.sub(r'_{3,}', ' ', text)  # Collapse long underscores
-    text = re.sub(r'-{3,}', ' ', text)  # Collapse long dashes
-    text = re.sub(r'\s+', ' ', text)    # Collapse whitespace
+def clean_text(text: str) -> str:
+    """Remove poisonous sequences and collapse excessive whitespace."""
+    text = re.sub(r"_{3,}", " ", text)
+    text = re.sub(r"-{3,}", " ", text)
+    text = re.sub(r"\s+", " ", text)
     return text.strip()
 
-def get_embedding(text):
-    """Fetch embedding from local Ollama instance."""
-    payload = {"model": EMBED_MODEL, "prompt": text}
-    for attempt in range(5):
-        try:
-            resp = requests.post(OLLAMA_EMBED_URL, json=payload, timeout=30)
-            if resp.status_code == 200:
-                return resp.json()["embedding"]
-            else:
-                # print(f"  [ERROR] Ollama returned {resp.status_code}: {resp.text}")
-                pass
-        except Exception as e:
-            time.sleep(1 * (attempt + 1))
-    return None
 
-def process_pdf(file_path):
-    """Extract and chunk text from PDF."""
-    print(f"  [PDF] Processing {os.path.basename(file_path)}...")
+def process_pdf(file_path: Path) -> str:
+    """Extract and clean text from PDF."""
+    print(f"  [PDF] Processing {file_path.name}...")
     try:
-        reader = PdfReader(file_path)
+        reader = PdfReader(str(file_path))
         full_text = ""
         for page in reader.pages:
-            full_text += page.extract_text() + "\n"
+            extracted = page.extract_text()
+            if extracted:
+                full_text += extracted + "\n"
         return clean_text(full_text)
-    except Exception as e:
-        print(f"  [ERROR] Failed to read PDF {file_path}: {e}")
+    except Exception as exc:
+        print(f"  [ERROR] Failed to read PDF {file_path}: {exc}")
         return ""
 
-def chunk_text(text, filename):
-    """Split text into overlapping chunks."""
+
+def chunk_text(
+    text: str, filename: str, chunk_size: int = 100, chunk_overlap: int = 20
+) -> list[dict]:
+    """Split text into overlapping word chunks."""
     words = text.split()
     chunks = []
-    for i in range(0, len(words), CHUNK_SIZE - CHUNK_OVERLAP):
-        chunk = " ".join(words[i:i + CHUNK_SIZE])
-        if len(chunk) > 20:
+    step = max(1, chunk_size - chunk_overlap)
+    for i in range(0, len(words), step):
+        chunk_words = words[i : i + chunk_size]
+        chunk_str = " ".join(chunk_words)
+        if len(chunk_str.strip()) > 20:
             chunks.append({
-                "text": chunk,
+                "text": chunk_str,
                 "source": filename,
-                "tag": f"doc:{filename}"
+                "tag": f"doc:{filename}",
             })
     return chunks
 
-def run_ingestion():
-    """Main ingestion pipeline."""
-    print("--- Manor RAG Ingestion Starting ---")
-    
-    if not os.path.exists(DOCS_DIR):
-        print(f"Error: Docs directory {DOCS_DIR} not found.")
-        return
 
-    all_chunks = []
-    for filename in os.listdir(DOCS_DIR):
-        path = os.path.join(DOCS_DIR, filename)
+def load_documents(docs_dir: Path, chunk_size: int, chunk_overlap: int) -> list[dict]:
+    """Load and chunk all supported documents in docs_dir."""
+    chunks: list[dict] = []
+    supported_exts = {".pdf", ".md", ".txt"}
+
+    for path in sorted(docs_dir.iterdir()):
+        if not path.is_file() or path.suffix.lower() not in supported_exts:
+            continue
+
         content = ""
-        if filename.endswith(".pdf"):
+        if path.suffix.lower() == ".pdf":
             content = process_pdf(path)
-        elif filename.endswith(".md") or filename.endswith(".txt"):
-            with open(path, "r") as f:
-                content = clean_text(f.read())
-        
+        else:
+            try:
+                with open(path, "r", encoding="utf-8", errors="replace") as f:
+                    content = clean_text(f.read())
+            except Exception as exc:
+                print(f"  [ERROR] Failed to read {path.name}: {exc}")
+                continue
+
         if content:
-            # print(f"  [DEBUG] File {filename}: {len(content)} chars, {len(content.split())} words")
-            all_chunks.extend(chunk_text(content, filename))
+            chunks.extend(chunk_text(content, path.name, chunk_size, chunk_overlap))
 
-    print(f"Total chunks created: {len(all_chunks)}")
+    return chunks
 
-    # Embed chunks
-    records = []
-    for i, chunk in enumerate(all_chunks):
-        if i % 10 == 0:
-            print(f"  Embedding progress: {i}/{len(all_chunks)}...", end="\r")
-        
-        vec = get_embedding(chunk["text"])
-        if vec:
-            chunk["vector"] = vec
-            records.append(chunk)
-        time.sleep(0.05) 
 
-    # Save to LanceDB
-    print("\nSaving to LanceDB...")
-    import shutil
-    if os.path.exists(LANCE_DB_PATH):
-        shutil.rmtree(LANCE_DB_PATH)
-    
-    db = lancedb.connect(LANCE_DB_PATH)
-    
-    if not records:
-        print("Error: No records were successfully embedded.")
-        return
+def run_ingestion(docs_path: Path | None = None, settings: Settings | None = None) -> int:
+    """Main ingestion pipeline. Returns number of indexed chunks."""
+    settings = settings or Settings.from_env()
+    target_docs = docs_path or settings.docs_dir
 
-    table = db.create_table("records", data=records)
-    print(f"Done! Indexed {len(records)} records in {LANCE_DB_PATH}")
+    if not target_docs.exists():
+        fallback = REPO_ROOT / "samples" / "manuals"
+        if fallback.exists():
+            print(f"[INFO] {target_docs} not found; falling back to sample docs at {fallback}")
+            target_docs = fallback
+        else:
+            raise FileNotFoundError(f"Documents directory not found: {target_docs}")
+
+    print(f"--- Manor RAG Ingestion Starting ---")
+    print(f"Source Directory: {target_docs}")
+    print(f"LanceDB Path:     {settings.lance_db_path}")
+    print(f"Embedding Model:  {settings.embed_model} ({settings.embed_url})")
+
+    chunks = load_documents(target_docs, settings.chunk_size, settings.chunk_overlap)
+    print(f"Total chunks created: {len(chunks)}")
+
+    if not chunks:
+        print("[WARNING] No documents found or chunks created.")
+        return 0
+
+    print("Generating embeddings with Ollama...")
+    texts = [c["text"] for c in chunks]
+    try:
+        vectors = embed(texts, settings)
+    except OllamaError as exc:
+        print(f"[ERROR] Embedding generation failed: {exc}")
+        raise
+
+    for chunk, vec in zip(chunks, vectors):
+        chunk["vector"] = vec
+
+    # Write to LanceDB
+    settings.lance_db_path.parent.mkdir(parents=True, exist_ok=True)
+    if settings.lance_db_path.exists():
+        if settings.lance_db_path.is_dir():
+            shutil.rmtree(settings.lance_db_path)
+        else:
+            settings.lance_db_path.unlink()
+
+    db = lancedb.connect(str(settings.lance_db_path))
+    db.create_table(TABLE_NAME, data=chunks)
+    print(f"Done! Successfully indexed {len(chunks)} records in {settings.lance_db_path}")
+    return len(chunks)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Ingest documents into Manor RAG LanceDB index.")
+    parser.add_argument("--docs", type=str, default=None, help="Path to documents folder")
+    args = parser.parse_args()
+
+    docs_dir = Path(args.docs).resolve() if args.docs else None
+    try:
+        run_ingestion(docs_path=docs_dir)
+    except Exception as exc:
+        print(f"Ingestion failed: {exc}", file=sys.stderr)
+        sys.exit(1)
+
 
 if __name__ == "__main__":
-    run_ingestion()
+    main()
