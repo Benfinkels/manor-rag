@@ -1,5 +1,11 @@
 # Manor RAG: Local-First Technical Document Assistant
 
+[![CI Test Suite](https://github.com/Benfinkels/manor-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/Benfinkels/manor-rag/actions)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python: 3.10 | 3.11 | 3.12](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-brightgreen.svg)](https://python.org)
+[![Storage: LanceDB](https://img.shields.io/badge/vector%20db-LanceDB-orange.svg)](https://lancedb.github.io/lancedb/)
+[![Inference: Ollama](https://img.shields.io/badge/engine-Ollama%20Local-black.svg)](https://ollama.ai)
+
 Manor RAG is a privacy-first, local Retrieval-Augmented Generation (RAG) framework designed for indexing technical documentation, appliance manuals, and home infrastructure records.
 
 It runs locally on your machine using **Ollama** for embeddings and synthesis, and **LanceDB** for embedded vector search—requiring zero external cloud API subscriptions or token costs.
@@ -29,92 +35,74 @@ It runs locally on your machine using **Ollama** for embeddings and synthesis, a
                     [ Ollama: all-minilm ]
                                │
                                ▼
-                     [ LanceDB Vector Store ]
-                               ▲
-                               │  Vector Search (top-k)
-[ User Query ] ──► [ Ollama Embed ]
+                    [ LanceDB: records ]
                                │
-                               ▼
-               [ Ollama: phi4-mini / LLM ]
-                               │
-                               ▼
-                        [ Answer ]
+   [ User Query ] ─────────────┼──────────────► [ Vector Search ]
+                               │                       │
+                               ▼                       ▼
+                    [ build_system_prompt() ] ──► [ Prompt Context ]
+                                                       │
+                                                       ▼
+                                            [ Ollama: phi4-mini ]
+                                                       │
+                                                       ▼
+                                             [ Grounded Response ]
 ```
 
 ---
 
-## Quickstart
+## Installation
 
-### 1. Prerequisites
-- Python 3.10+
-- [Ollama](https://ollama.com/) installed and running (`ollama serve`)
+1. **Clone the repository**:
+   ```bash
+   git clone https://github.com/Benfinkels/manor-rag.git
+   cd manor-rag
+   ```
 
-Pull the recommended embedding and chat models:
-```bash
-ollama pull all-minilm
-ollama pull phi4-mini
-```
+2. **Install dependencies**:
+   ```bash
+   pip install -r requirements.txt
+   ```
 
-### 2. Installation
-```bash
-git clone https://github.com/Benfinkels/manor-rag.git
-cd manor-rag
+3. **Configure Ollama**:
+   Ensure you have Ollama running locally. Pull the embedding and generation models:
+   ```bash
+   ollama pull all-minilm
+   ollama pull phi4-mini
+   ```
 
-python -m venv .venv
-# Windows:
-.venv\Scripts\activate
-# Linux/macOS:
-source .venv/bin/activate
+4. **Environment Setup**:
+   ```bash
+   cp config/.env.example config/.env
+   # Edit config/.env to adjust Ollama host, port, or models if desired
+   ```
 
-pip install -r requirements.txt
-```
+---
 
-### 3. Ingestion
-To index documents (defaults to `samples/manuals` if no custom path is given):
+## Usage
+
+### Ingest Sample Documents
+Index the included sample manuals into your local LanceDB store:
 ```bash
 python src/ingest.py
 ```
-To index your own folder of manuals or PDFs:
-```bash
-python src/ingest.py --docs path/to/your/manuals
-```
 
-### 4. Querying
-Ask questions across your indexed manuals:
+### Query Documents
+Ask grounded questions against your local technical knowledge base:
 ```bash
-python src/query.py "How do I replace the furnace filter?"
-python src/query.py "What is the recommended water heater temperature?"
+python src/query.py "How do I clean the furnace filter?"
 ```
 
 ---
 
-## Configuration
+## Automated Testing & CI/CD
 
-Copy `config/.env.example` to `config/.env` to customize settings:
-
-| Variable | Default | Description |
-|---|---|---|
-| `LANCE_DB_PATH` | `./data/manor_brain.lance` | Path to persistent LanceDB vector directory |
-| `DOCS_DIR` | `./samples/manuals` | Source document directory |
-| `OLLAMA_EMBED_URL` | `http://localhost:11434` | Ollama base URL for embeddings |
-| `OLLAMA_GENERATE_URL` | `http://localhost:11434` | Ollama base URL for text generation |
-| `EMBED_MODEL` | `all-minilm` | Model used for text embeddings |
-| `GENERATE_MODEL` | `phi4-mini` | Model used for answer synthesis |
-| `CHUNK_SIZE` | `100` | Word count per chunk |
-| `CHUNK_OVERLAP` | `20` | Overlap word count between consecutive chunks |
-| `TOP_K` | `3` | Number of context chunks retrieved for generation |
-
----
-
-## Running Tests
-
-Run the test suite with pytest:
+The test suite runs automatically on push and PR via GitHub Actions:
 ```bash
-pytest
+PYTHONPATH=. pytest tests/ -v
 ```
 
 ---
 
 ## License
-
-MIT License. See [LICENSE](LICENSE) for details.
+MIT License.
